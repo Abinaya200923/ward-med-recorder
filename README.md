@@ -17,16 +17,21 @@ for the nurse to check and approve. AICTE IDEA Lab prototype.
 | `backend/` | Flask app, database layout (`schema.sql`) and web pages |
 | `firmware/bed_box/` | Arduino sketch for the bed box |
 
-## Run the backend (Windows)
+## Get the code and run it on Windows
 
-Install Python 3 from https://www.python.org/downloads/ first, and tick
-"Add python.exe to PATH" if the installer shows it. These commands work in both
-Command Prompt and PowerShell.
+Install these two first:
 
-First time only, starting in the folder that contains this README:
+- **Python 3** from https://www.python.org/downloads/. Tick "Add python.exe to PATH" if the installer shows it.
+- **Git** from https://git-scm.com/downloads. The default choices in the installer are fine.
 
-```bat
-cd backend
+Then open a new PowerShell window.
+
+**First time only:**
+
+```powershell
+cd ~
+git clone https://Abinaya200923@github.com/Abinaya200923/ward-med-recorder.git
+cd ward-med-recorder\backend
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 copy .env.example .env
@@ -34,14 +39,72 @@ notepad .env
 .venv\Scripts\python app.py --init
 ```
 
-In Notepad, replace the placeholder with your Sarvam API key and save.
+The repository is private, so Git opens a browser window: sign in as `Abinaya200923`. In Notepad, replace
+the placeholder with your Sarvam API key and save.
 
-Every time:
+**Every time:**
 
-```bat
-cd backend
+```powershell
+cd ~\ward-med-recorder\backend
+git pull
 .venv\Scripts\python app.py
 ```
+
+`git pull` gets the newest version. Open http://localhost:5000. Press Ctrl+C to stop the app.
+
+## Get the code and run it on a Mac
+
+You need Git and Python 3. If `git --version` or `python3 --version` in Terminal
+offers to install the developer tools, accept, and wait for it to finish.
+
+The repository is private, and GitHub does not accept your account password in
+Terminal. Make a token once, signed in to GitHub as `Abinaya200923`:
+
+1. Open https://github.com/settings/personal-access-tokens/new and type any name. Choose an expiry date after your project ends.
+2. Under "Repository access", choose "Only select repositories", then `ward-med-recorder`.
+3. Under "Permissions", add the repository permission "Contents" and leave it on "Read-only".
+4. Generate the token and copy it. Keep it private, like a password.
+
+**First time only:**
+
+```sh
+cd ~
+git clone https://Abinaya200923@github.com/Abinaya200923/ward-med-recorder.git
+```
+
+When Terminal asks for a password, paste the token and press Enter. Nothing
+shows while you paste. The Mac normally remembers it for next time. Then:
+
+```sh
+cd ~/ward-med-recorder/backend
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+cp .env.example .env
+open -e .env
+.venv/bin/python app.py --init
+```
+
+In TextEdit, replace the placeholder with your Sarvam API key and save.
+
+**Every time:**
+
+```sh
+cd ~/ward-med-recorder/backend
+git pull
+.venv/bin/python -m flask run --port 5001
+```
+
+Open http://localhost:5001. The Mac uses 5001 because AirPlay often uses port
+5000, so read 5001 wherever this README says 5000. Press Ctrl+C to stop the app.
+To let the bed box reach a Mac, add `--host 0.0.0.0` to the last command.
+
+## Good to know about updates
+
+- `git pull` never touches your key, beds, notes or recordings, because they are not on GitHub.
+- If `requirements.txt` changed, run the `pip install` line again.
+- Moving from an older copy? Stop the app, then copy `.env`, `ward.db` and the `recordings` folder from the old `backend` folder into the new one.
+
+## Use the app
 
 Open http://localhost:5000 for the nurse page, or http://localhost:5000/record
 to record with the laptop microphone. Add, edit or delete beds at
@@ -57,7 +120,7 @@ An older `ward.db` is upgraded when the app starts, and its beds and notes are k
 ## Set up the bed box (Arduino IDE)
 
 1. In `firmware/bed_box/`, copy `secrets.example.h`, name the copy `secrets.h`, and fill in your hotspot name and password.
-2. Open `bed_box.ino`. Set `SERVER_URL` to the laptop's IPv4 address (run `ipconfig`) and check `BED_ID`.
+2. Open `bed_box.ino`. Set `SERVER_URL` to the laptop's IPv4 address (run `ipconfig`, or `ipconfig getifaddr en0` on a Mac), with port 5001 on a Mac, and check `BED_ID`.
 3. Choose an ESP32-S3 board with Tools > PSRAM > OPI PSRAM, then upload.
 4. Keep the laptop and the box on the same hotspot. If Windows Firewall asks about Python, allow it on private networks, and set the hotspot to "Private network" in Windows Wi-Fi settings. Otherwise the box can't reach the laptop.
 
@@ -77,7 +140,8 @@ dashboard. Deleting the file is not enough, because Git keeps old versions.
 
 ## Tests
 
-From `backend`, run `.venv\Scripts\python test_app.py`. It uses a stand-in for
+From `backend`, run `.venv\Scripts\python test_app.py` on Windows or
+`.venv/bin/python test_app.py` on a Mac. It uses a stand-in for
 Sarvam, so it needs no key or internet and costs nothing. GitHub runs the same
 test on Windows after each push to `backend/`, and compiles the firmware after
 each push to `firmware/`. Results are in the Actions tab.
