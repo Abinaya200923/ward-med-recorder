@@ -1,0 +1,24 @@
+# Secrets: never commit these
+.env
+.env.*
+!.env.example
+secrets*
+!secrets.example.h
+
+# Created when the backend runs (recordings and notes stay on the laptop)
+*.db
+*.db-*
+recordings/
+*.wav
+
+# Python
+.venv/
+venv/
+__pycache__/
+
+# Arduino and editor/OS clutter
+build/
+.vscode/
+Thumbs.db
+desktop.ini
+.DS_Store
