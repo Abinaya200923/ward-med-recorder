@@ -26,6 +26,11 @@ jobs:
           .venv\Scripts\python app.py --init || exit /b 1
       - name: Test with a stand-in for Sarvam
         run: .venv\Scripts\python test_app.py
+      - name: Install the microphone package for pretend_box.py
+        run: |
+          .venv\Scripts\python -m pip install sounddevice
+          if ($LASTEXITCODE) { exit 1 }
+          .venv\Scripts\python -c "import sounddevice; sounddevice.RawInputStream"
       - name: Start the real server and open its pages
         run: |
           $p = Start-Process .venv\Scripts\python -ArgumentList "app.py" -PassThru

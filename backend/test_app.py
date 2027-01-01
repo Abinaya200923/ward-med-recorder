@@ -3,7 +3,11 @@
 import io, os, tempfile, time, wave
 from unittest import mock
 
+from werkzeug.serving import make_server
+import threading
+
 import app as ward
+import pretend_box
 
 
 class FakeReply:
@@ -125,6 +129,23 @@ def check_empty_notes(client):
     assert client.post(f"/note/{rid}/approve", data={"final_text": "ok", "code_checked": "yes"}).status_code == 302
 
 
+def check_pretend_box(client):
+    """pretend_box.py must reach a real running server the way the bed box does."""
+    server = make_server("127.0.0.1", 0, ward.app)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        with mock.patch.object(ward, "start") as start:     # save the recording, but don't call Sarvam
+            wav = pretend_box.make_wav(b"\1\0" * 16000)
+            assert pretend_box.send(wav, url, "BED-07")
+            assert client.get(f"/recording/{start.call_args[0][0]}/audio").data == wav
+            assert not pretend_box.send(wav, url, "NOPE")
+            assert start.call_count == 1
+    finally:
+        server.shutdown()
+    assert not pretend_box.send(b"", "http://127.0.0.1:9", "BED-07")     # nothing is running there
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         ward.DB_PATH = os.path.join(tmp, "ward.db")
@@ -170,6 +191,7 @@ def main():
 
         check_manage_beds(client)
         check_empty_notes(client)
+        check_pretend_box(client)
 
         for url in ("/", "/record", "/beds"):
             assert client.get(url).status_code == 200

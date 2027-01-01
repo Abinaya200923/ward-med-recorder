@@ -129,6 +129,31 @@ patient code, the nurse must also confirm that it matches the wristband.
 The nurse can also play the recording while checking a draft, until it is approved.
 An older `ward.db` is upgraded when the app starts, and its beds and notes are kept.
 
+## Try it before the bed box is built
+
+`pretend_box.py` uses the laptop's microphone and sends the sound to the app
+just as the bed box will. Keep the app running, and open a second window.
+
+On Windows:
+
+```powershell
+cd ~\ward-med-recorder\backend
+.venv\Scripts\python -m pip install sounddevice
+.venv\Scripts\python pretend_box.py
+```
+
+On a Mac:
+
+```sh
+cd ~/ward-med-recorder/backend
+.venv/bin/python -m pip install sounddevice
+.venv/bin/python pretend_box.py
+```
+
+The `pip install` line is needed only once. Press Enter to start and Enter to
+stop. Add `--bed BED-08` for another bed, or `--wav file.wav` to send a WAV file
+you already have. Each recording uses Sarvam credit.
+
 ## Set up the bed box (Arduino IDE)
 
 Test one part at a time with the small sketches first. Each one says PASS or what to check.
