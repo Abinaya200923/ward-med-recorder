@@ -73,7 +73,18 @@ git clone https://Abinaya200923@github.com/Abinaya200923/ward-med-recorder.git
 ```
 
 When Terminal asks for a password, paste the token and press Enter. Nothing
-shows while you paste. The Mac normally remembers it for next time. Then:
+shows while you paste. The Mac normally remembers it for next time.
+
+If it says "Repository not found", the Mac may have sent another saved GitHub
+login. This command ignores saved logins for this clone only:
+
+```sh
+GIT_ASKPASS= git clone -c credential.helper= -c credential.helper=osxkeychain https://Abinaya200923@github.com/Abinaya200923/ward-med-recorder.git
+```
+
+If that fails too, check that the token's repository access includes `ward-med-recorder`.
+
+After cloning:
 
 ```sh
 cd ~/ward-med-recorder/backend
