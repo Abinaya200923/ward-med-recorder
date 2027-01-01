@@ -117,6 +117,14 @@ def main():
 
         assert client.post("/upload", data=b"x" * 2000, headers={"X-Bed-Id": "NOPE"}).status_code == 400
 
+        # The nurse can play the recording, and jump to any part of it
+        assert "/recording/1/audio" in page, page
+        r = client.get("/recording/1/audio")
+        assert r.status_code == 200 and r.data == make_wav(30) and r.headers["Cache-Control"] == "no-store"
+        r = client.get("/recording/1/audio", headers={"Range": "bytes=100-199"})
+        assert r.status_code == 206 and len(r.data) == 100, r.status
+        assert client.get("/recording/999/audio").status_code == 404
+
         # Approving saves the note and deletes that recording
         before = [f for f in os.listdir(tmp) if f.startswith("BED-07")]
         assert client.post("/note/1/approve", data={"final_text": "x"}).status_code == 400   # wristband not checked
@@ -128,6 +136,7 @@ def main():
         assert ward.when("2027-01-01 16:20:05") == "01 Jan 2027, 04:20 PM"
         after = [f for f in os.listdir(tmp) if f.startswith("BED-07")]
         assert len(before) == 1 and not after, (before, after)
+        assert "/recording/1/audio" not in page and client.get("/recording/1/audio").status_code == 404
 
         check_manage_beds(client)
 

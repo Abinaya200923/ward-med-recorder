@@ -1,7 +1,7 @@
 # app.py: the whole backend. Run:  python app.py --init   (once), then  python app.py
 import os, re, sys, io, wave, sqlite3, threading, datetime
 import requests
-from flask import Flask, request, render_template, redirect, url_for, jsonify, g
+from flask import Flask, request, render_template, redirect, url_for, jsonify, g, send_file, abort
 from dotenv import load_dotenv
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))  # work from backend/, also when started by VS Code's Run button
@@ -217,6 +217,17 @@ def bed(bed_id):
         WHERE r.bed_id=? ORDER BY r.id DESC""", (bed_id,)).fetchall()
     info = db().execute("SELECT * FROM beds WHERE id=?", (bed_id,)).fetchone()
     return render_template("bed.html", bed_id=bed_id, info=info, rows=rows)
+
+@app.get("/recording/<int:recording_id>/audio")  # the nurse plays the recording to check a draft
+def audio(recording_id):
+    row = db().execute("SELECT audio_path FROM recordings WHERE id=?", (recording_id,)).fetchone()
+    if not row or not row["audio_path"] or not os.path.exists(row["audio_path"]):
+        abort(404)                               # approved already, so the audio is gone
+    with open(row["audio_path"], "rb") as f:     # read it all now: Windows can't delete a file still in use
+        data = io.BytesIO(f.read())
+    reply = send_file(data, mimetype="audio/wav", conditional=True)   # conditional = can jump to any second
+    reply.headers["Cache-Control"] = "no-store"  # privacy: the browser must not keep a copy
+    return reply
 
 @app.post("/note/<int:note_id>/approve")         # nurse saves the corrected note
 def approve(note_id):

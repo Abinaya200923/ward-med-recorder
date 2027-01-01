@@ -23,6 +23,10 @@
   <div class="cols">
     <div>
       <h3>What was said</h3>
+      {% if r.audio_path %}
+      <audio controls preload="metadata" src="/recording/{{ r.id }}/audio" aria-label="Play the recording"></audio>
+      <p class="muted small hint">Not sure about a word or dose? Listen before you approve. Approving deletes the audio.</p>
+      {% endif %}
       <pre class="said">{{ r.transcript }}</pre>
     </div>
     <form method="post" action="/note/{{ r.note_id }}/approve">

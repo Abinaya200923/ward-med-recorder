@@ -51,6 +51,7 @@ name must match `BED_ID` in its bed box exactly.
 The app picks up the doctor's and nurse's names if they are said in the
 recording. The nurse can correct or add them before approving. If the bed has a
 patient code, the nurse must also confirm that it matches the wristband.
+The nurse can also play the recording while checking a draft, until it is approved.
 An older `ward.db` is upgraded when the app starts, and its beds and notes are kept.
 
 ## Set up the bed box (Arduino IDE)
