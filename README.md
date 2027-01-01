@@ -168,7 +168,7 @@ Test one part at a time with the small sketches first. Each one says PASS or wha
 
 1. In `firmware/bed_box/`, copy `secrets.example.h` and name the copy `secrets.h`. Fill in your hotspot name and password, the laptop's IPv4 address (run `ipconfig`, or `ipconfig getifaddr en0` on a Mac), and the bed name. Use port 5001 on a Mac. `step4_wifi` needs a copy of the same `secrets.h` in its own folder.
 2. Plug the USB cable into the board's port marked COM or UART.
-3. In Tools, choose the board ESP32S3 Dev Module, PSRAM "OPI PSRAM", Flash Size "16MB" and USB CDC On Boot "Disabled", then upload.
+3. In Tools, choose the board ESP32S3 Dev Module, PSRAM "OPI PSRAM", Flash Size "8MB" (it also works on a 16 MB board) and USB CDC On Boot "Disabled", then upload.
 4. Keep the laptop and the box on the same hotspot. If Windows Firewall asks about Python, allow it on private networks, and set the hotspot to "Private network" in Windows Wi-Fi settings. Otherwise the box can't reach the laptop.
 
 | Part | ESP32-S3 pin |
