@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ bed_id }}</h2>
+{% for r in rows %}
+<div class="card">
+  <b>{{ r.created_at }}</b>
+  <span class="badge {{ 'working' if r.status in ('uploaded','processing') else r.status }}">{{ r.status }}</span>
+
+  {% if r.status == 'draft' %}
+  <div class="cols">
+    <div>
+      <h4>What was said (transcript)</h4>
+      <pre>{{ r.transcript }}</pre>
+    </div>
+    <form method="post" action="/note/{{ r.note_id }}/approve">
+      <h4>Draft note: check and correct</h4>
+      <textarea name="final_text">{{ r.draft_text }}</textarea>
+      <p><input name="nurse" placeholder="Your name"> <button>Approve</button></p>
+    </form>
+  </div>
+  {% elif r.status == 'approved' %}
+  <pre>{{ r.final_text }}</pre>
+  <small>Approved by {{ r.approved_by }} at {{ r.approved_at }}. Audio deleted.</small>
+  {% elif r.status == 'error' %}
+  <pre>{{ r.error }}</pre>
+  {% else %}
+  <p>Transcribing and drafting... refresh in a few seconds.</p>
+  {% endif %}
+</div>
+{% else %}
+<p>No recordings yet.</p>
+{% endfor %}
+{% endblock %}

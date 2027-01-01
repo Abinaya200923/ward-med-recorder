@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block refresh %}<meta http-equiv="refresh" content="5">{% endblock %}
+{% block content %}
+<div class="card">
+  <table>
+    <tr><th>Bed</th><th>Ward</th><th>Patient</th><th>Status</th></tr>
+    {% for b in beds %}
+    <tr>
+      <td><a href="/bed/{{ b.id }}">{{ b.id }}</a></td>
+      <td>{{ b.ward }}</td>
+      <td>{{ b.label }}</td>
+      <td>
+        {% if b.drafts %}<span class="badge draft">{{ b.drafts }} new draft</span>{% endif %}
+        {% if b.working %}<span class="badge working">processing</span>{% endif %}
+        {% if b.errors %}<span class="badge error">error</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+<p>This page refreshes every 5 seconds. <a href="/record">Backup recorder</a></p>
+{% endblock %}

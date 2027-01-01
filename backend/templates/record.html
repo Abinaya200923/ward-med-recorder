@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h3>Backup recorder</h3>
+  <p>Use this if the bed box fails. It records 16 kHz WAV, exactly like the box.</p>
+  <p>Bed:
+    <select id="bed">{% for b in beds %}<option>{{ b.id }}</option>{% endfor %}</select>
+  </p>
+  <button id="btn">Start recording</button>
+  <p id="status"></p>
+</div>
+<script>
+// Records the mic, turns it into a 16 kHz, 16-bit mono WAV, and uploads it.
+let ctx, source, node, chunks = [], recording = false;
+const btn = document.getElementById("btn"), status = document.getElementById("status");
+
+btn.onclick = async () => {
+  if (!recording) {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    ctx = new AudioContext({ sampleRate: 16000 });
+    source = ctx.createMediaStreamSource(stream);
+    node = ctx.createScriptProcessor(4096, 1, 1);
+    chunks = [];
+    node.onaudioprocess = e => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    source.connect(node); node.connect(ctx.destination);
+    recording = true; btn.textContent = "Stop and send"; status.textContent = "Recording...";
+  } else {
+    source.disconnect(); node.disconnect(); await ctx.close();
+    recording = false; btn.textContent = "Start recording";
+    const form = new FormData();
+    form.append("audio", toWav(chunks, 16000), "backup.wav");
+    form.append("bed_id", document.getElementById("bed").value);
+    status.textContent = "Uploading...";
+    const r = await fetch("/upload-form", { method: "POST", body: form });
+    status.textContent = r.ok ? "Sent. Check the bed page." : "Upload failed.";
+  }
+};
+
+function toWav(parts, rate) {
+  const n = parts.reduce((s, p) => s + p.length, 0);
+  const view = new DataView(new ArrayBuffer(44 + n * 2));
+  const text = (o, s) => [...s].forEach((c, i) => view.setUint8(o + i, c.charCodeAt(0)));
+  text(0, "RIFF"); view.setUint32(4, 36 + n * 2, true); text(8, "WAVEfmt ");
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  text(36, "data"); view.setUint32(40, n * 2, true);
+  let o = 44;
+  for (const p of parts) for (const v of p) {
+    view.setInt16(o, Math.max(-1, Math.min(1, v)) * 32767, true); o += 2;
+  }
+  return new Blob([view], { type: "audio/wav" });
+}
+</script>
+{% endblock %}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% block refresh %}{% endblock %}
+  <title>Ward round notes</title>
+  <style>
+    body   { font-family: system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #1d2733; }
+    header { background: #0b5f73; color: white; padding: 12px 20px; font-size: 20px; }
+    header a { color: white; text-decoration: none; }
+    main   { max-width: 960px; margin: 20px auto; padding: 0 16px; }
+    .card  { background: white; border-radius: 10px; padding: 16px; margin-bottom: 14px;
+             box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+    .badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 13px; }
+    .draft    { background: #fff1c2; } .working { background: #dbeafe; }
+    .approved { background: #d7f5dd; } .error   { background: #fde2e1; }
+    .cols  { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    textarea { width: 100%; min-height: 260px; font: 15px/1.5 system-ui; box-sizing: border-box; }
+    pre    { white-space: pre-wrap; background: #f4f6f8; padding: 10px; border-radius: 6px; }
+    button { background: #0b5f73; color: white; border: 0; border-radius: 8px;
+             padding: 10px 18px; font-size: 16px; cursor: pointer; }
+    table  { width: 100%; border-collapse: collapse; }
+    td, th { text-align: left; padding: 10px; border-bottom: 1px solid #e3e8ee; }
+    @media (max-width: 700px) { .cols { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header><a href="/">Ward round notes</a></header>
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>
