@@ -95,6 +95,36 @@ def check_old_database(tmp):
     assert client.post("/note/1/approve", data={"final_text": "Old note"}).status_code == 302
 
 
+def check_empty_notes(client):
+    """Sarvam may spend all its tokens thinking and send no note. Then the app asks again, or offers Try again."""
+    sent = []
+    def reply(good):
+        def fake(url, **kwargs):
+            if url.endswith("/speech-to-text"):
+                sent.append("speech")
+                return FakeReply({"transcript": "hello"})
+            sent.append(kwargs["json"].get("reasoning_effort", "default"))
+            if good and sent[-1] is None:
+                return FakeReply({"choices": [{"finish_reason": "stop", "message": {"content": "FINDINGS:\n- Second try"}}]})
+            if sent[-1] is None:
+                return FakeReply({"choices": [{"finish_reason": "length", "message": {"content": "FINDINGS:\n- Half a no"}}]})
+            return FakeReply({"choices": [{"finish_reason": "length", "message": {"content": None}}]})
+        return fake
+
+    with mock.patch.object(ward.requests, "post", side_effect=reply(good=False)):
+        rid = client.post("/upload", data=make_wav(2), headers={"X-Bed-Id": "PHONE"}).get_json()["recording_id"]
+        page = wait_for(client, "/bed/PHONE", "Try again")
+        assert "Half a no" not in page and sent == ["speech", "default", None], sent
+    sent.clear()
+    with mock.patch.object(ward.requests, "post", side_effect=reply(good=True)):
+        assert client.post(f"/recording/{rid}/retry").status_code == 302
+        wait_for(client, "/bed/PHONE", "Second try")
+        assert sent == ["default", None], sent               # the saved transcript was reused
+        assert client.post(f"/recording/{rid}/retry").status_code == 302 and len(sent) == 2   # nothing to retry
+    assert client.post("/recording/999/retry").status_code == 404
+    assert client.post(f"/note/{rid}/approve", data={"final_text": "ok", "code_checked": "yes"}).status_code == 302
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         ward.DB_PATH = os.path.join(tmp, "ward.db")
@@ -139,6 +169,7 @@ def main():
         assert "/recording/1/audio" not in page and client.get("/recording/1/audio").status_code == 404
 
         check_manage_beds(client)
+        check_empty_notes(client)
 
         for url in ("/", "/record", "/beds"):
             assert client.get(url).status_code == 200

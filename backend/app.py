@@ -113,17 +113,29 @@ unclear, write it followed by [check]. Use short bullet points.
 Transcript:
 {transcript}"""
 
-def draft_note(transcript):
+def ask_sarvam(transcript, **options):
+    """One call to the AI. Returns the note, or None if it came back empty or cut off."""
     r = requests.post(
         "https://api.sarvam.ai/v1/chat/completions",
         headers={"api-subscription-key": SARVAM_KEY},
         json={"model": "sarvam-105b",
               "messages": [{"role": "user", "content": NOTE_PROMPT.format(transcript=transcript)}],
-              "temperature": 0.2, "max_tokens": 3000},
+              "temperature": 0.2, "max_tokens": 4096, **options},   # 4096 = most the Starter plan allows
         timeout=120,
     )
     r.raise_for_status()
-    return r.json()["choices"][0]["message"]["content"].strip()
+    choice = r.json()["choices"][0]
+    if choice.get("finish_reason") == "length":  # ran out of room: half a note is not safe to show
+        return None
+    return (choice["message"].get("content") or "").strip() or None
+
+def draft_note(transcript):
+    # The AI "thinks" before it writes, and the thinking uses up max_tokens too. If nothing
+    # is left for the note, ask once more with the thinking turned off (None = off).
+    note = ask_sarvam(transcript) or ask_sarvam(transcript, reasoning_effort=None)
+    if not note:
+        raise RuntimeError("Sarvam sent back an empty or unfinished note twice.")
+    return note
 
 def split_names(reply):
     """Take the DOCTOR NAME and NURSE NAME lines out of the AI's reply: (doctor, nurse, note)."""
@@ -146,7 +158,7 @@ def process(recording_id):
     rec = con.execute("SELECT * FROM recordings WHERE id=?", (recording_id,)).fetchone()
     try:
         con.execute("UPDATE recordings SET status='processing' WHERE id=?", (recording_id,)); con.commit()
-        text = transcribe(rec["audio_path"])
+        text = rec["transcript"] or transcribe(rec["audio_path"])   # a second try reuses the transcript
         con.execute("UPDATE recordings SET transcript=? WHERE id=?", (text, recording_id)); con.commit()
         doctor, nurse, note = split_names(draft_note(text))
         con.execute("INSERT INTO notes (recording_id, draft_text, doctor_name, nurse_heard) VALUES (?, ?, ?, ?)",
@@ -165,8 +177,11 @@ def save_recording(bed_id, audio_bytes, ext):
     cur = db().execute("""INSERT INTO recordings (bed_id, audio_path, patient_code)
                           VALUES (?, ?, (SELECT patient_code FROM beds WHERE id=?))""", (bed_id, path, bed_id))
     db().commit()
-    threading.Thread(target=process, args=(cur.lastrowid,), daemon=True).start()
+    start(cur.lastrowid)
     return cur.lastrowid
+
+def start(recording_id):
+    threading.Thread(target=process, args=(recording_id,), daemon=True).start()
 
 @app.template_filter("when")
 def when(stamp):
@@ -228,6 +243,16 @@ def audio(recording_id):
     reply = send_file(data, mimetype="audio/wav", conditional=True)   # conditional = can jump to any second
     reply.headers["Cache-Control"] = "no-store"  # privacy: the browser must not keep a copy
     return reply
+
+@app.post("/recording/<int:recording_id>/retry")  # "Try again" after a problem, no new recording needed
+def retry(recording_id):
+    # Only a recording with a problem is restarted, so a double click can't run it twice
+    cur = db().execute("UPDATE recordings SET status='processing', error=NULL WHERE id=? AND status='error'", (recording_id,))
+    db().commit()
+    if cur.rowcount:
+        start(recording_id)
+    row = db().execute("SELECT bed_id FROM recordings WHERE id=?", (recording_id,)).fetchone()
+    return redirect(url_for("bed", bed_id=row["bed_id"])) if row else abort(404)
 
 @app.post("/note/<int:note_id>/approve")         # nurse saves the corrected note
 def approve(note_id):

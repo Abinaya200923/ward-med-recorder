@@ -56,8 +56,9 @@
     <div><dt>Audio</dt><dd>Deleted</dd></div>
   </dl>
   {% elif r.status == 'error' %}
-  <p>The note could not be written. Check the internet connection and the Sarvam key, then record again.</p>
+  <p>The note could not be written, but the recording is safe. If trying again doesn't help, check the internet connection and the Sarvam key.</p>
   <pre class="said small">{{ r.error }}</pre>
+  <form method="post" action="/recording/{{ r.id }}/retry"><button>Try again</button></form>
   {% else %}
   <p class="muted" style="margin: 0">Turning the recording into a draft note. It will appear here by itself.</p>
   {% endif %}
