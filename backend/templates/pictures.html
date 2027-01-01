@@ -1,0 +1,11 @@
+{# Bed pictures. The drawings are in static/pictures.svg #}
+{% macro pic(name, size=56) %}<svg class="pic" width="{{ size }}" height="{{ size }}" aria-hidden="true"><use href="/static/pictures.svg#{{ name or 'cat' }}"></use></svg>{% endmacro %}
+
+{% macro picker(pictures, chosen) %}
+<details class="picker">
+  <summary aria-label="Choose a picture">{{ pic(chosen) }}</summary>
+  <div class="choices">
+    {% for p in pictures %}<label title="{{ p }}"><input type="radio" name="icon" value="{{ p }}" aria-label="{{ p }}" {{ 'checked' if p == chosen }}>{{ pic(p, 48) }}</label>{% endfor %}
+  </div>
+</details>
+{% endmacro %}

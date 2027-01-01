@@ -1,5 +1,5 @@
 # app.py: the whole backend. Run:  python app.py --init   (once), then  python app.py
-import os, sys, io, wave, sqlite3, threading, datetime
+import os, re, sys, io, wave, sqlite3, threading, datetime
 import requests
 from flask import Flask, request, render_template, redirect, url_for, jsonify, g
 from dotenv import load_dotenv
@@ -26,7 +26,30 @@ def close_db(_):
     if "db" in g:
         g.db.close()
 
+PICTURES = ["cat", "bear", "rabbit", "panda", "frog", "penguin", "fox", "owl"]   # drawn in static/pictures.svg
+
+def upgrade_db():
+    """Add columns that an older ward.db doesn't have yet. Beds and notes are kept."""
+    if not os.path.exists(DB_PATH):
+        return
+    con = sqlite3.connect(DB_PATH)
+    def columns(table):
+        return [c[1] for c in con.execute(f"PRAGMA table_info({table})")]
+    if columns("beds") and "icon" not in columns("beds"):
+        con.execute("ALTER TABLE beds ADD COLUMN icon TEXT")
+        for i, (bed_id,) in enumerate(con.execute("SELECT id FROM beds ORDER BY id").fetchall()):
+            con.execute("UPDATE beds SET icon=? WHERE id=?", (PICTURES[i % len(PICTURES)], bed_id))
+    for table, column in (("beds", "patient_code"), ("recordings", "patient_code"),
+                          ("notes", "doctor_name"), ("notes", "nurse_heard")):
+        if columns(table) and column not in columns(table):
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+    con.commit()
+    con.close()
+
+upgrade_db()                                     # runs every time the app starts
+
 def init_db():
+    upgrade_db()
     con = sqlite3.connect(DB_PATH)
     with open("schema.sql", encoding="utf-8") as f:
         con.executescript(f.read())
@@ -66,8 +89,16 @@ def transcribe(path):
     return " ".join(texts).strip()
 
 NOTE_PROMPT = """You help a ward nurse. Below is a transcript of a doctor's ward round
-at one bed. It may mix Tamil and English. Write a short draft note in English with
-exactly these five headings:
+at one bed. It may mix Tamil and English.
+
+First write these two lines, with names in English letters:
+DOCTOR NAME:
+NURSE NAME:
+Fill in a name only if the transcript clearly says it and clearly shows that this
+person is the doctor or the nurse. Otherwise write "Not said". Never guess, and never
+use the name of a patient, a relative or a doctor who is only being talked about.
+
+Then write a short draft note in English with exactly these five headings:
 
 FINDINGS:
 MEDICINE CHANGES:
@@ -94,6 +125,20 @@ def draft_note(transcript):
     r.raise_for_status()
     return r.json()["choices"][0]["message"]["content"].strip()
 
+def split_names(reply):
+    """Take the DOCTOR NAME and NURSE NAME lines out of the AI's reply: (doctor, nurse, note)."""
+    names = {"DOCTOR": None, "NURSE": None}
+    lines = []
+    for line in reply.splitlines():
+        m = re.fullmatch(r"[\s*#-]*(DOCTOR|NURSE) NAME[\s*]*:(.*)", line, re.IGNORECASE)
+        if not m:
+            lines.append(line)
+            continue
+        name = m[2].replace("[check]", "").strip(" *.\"'")
+        if name.lower() not in ("", "not said", "none said", "none", "unknown", "not mentioned", "n/a"):
+            names[m[1].upper()] = name[:80]
+    return names["DOCTOR"], names["NURSE"], "\n".join(lines).strip()
+
 def process(recording_id):
     """Runs in the background: audio -> transcript -> draft note."""
     con = sqlite3.connect(DB_PATH)
@@ -103,8 +148,9 @@ def process(recording_id):
         con.execute("UPDATE recordings SET status='processing' WHERE id=?", (recording_id,)); con.commit()
         text = transcribe(rec["audio_path"])
         con.execute("UPDATE recordings SET transcript=? WHERE id=?", (text, recording_id)); con.commit()
-        note = draft_note(text)
-        con.execute("INSERT INTO notes (recording_id, draft_text) VALUES (?, ?)", (recording_id, note))
+        doctor, nurse, note = split_names(draft_note(text))
+        con.execute("INSERT INTO notes (recording_id, draft_text, doctor_name, nurse_heard) VALUES (?, ?, ?, ?)",
+                    (recording_id, note, doctor, nurse))
         con.execute("UPDATE recordings SET status='draft' WHERE id=?", (recording_id,)); con.commit()
     except Exception as e:                       # show the problem on the nurse page
         con.execute("UPDATE recordings SET status='error', error=? WHERE id=?", (str(e), recording_id)); con.commit()
@@ -116,10 +162,19 @@ def save_recording(bed_id, audio_bytes, ext):
     path = os.path.join(AUDIO_DIR, f"{bed_id}_{stamp}.{ext}")
     with open(path, "wb") as f:
         f.write(audio_bytes)
-    cur = db().execute("INSERT INTO recordings (bed_id, audio_path) VALUES (?, ?)", (bed_id, path))
+    cur = db().execute("""INSERT INTO recordings (bed_id, audio_path, patient_code)
+                          VALUES (?, ?, (SELECT patient_code FROM beds WHERE id=?))""", (bed_id, path, bed_id))
     db().commit()
     threading.Thread(target=process, args=(cur.lastrowid,), daemon=True).start()
     return cur.lastrowid
+
+@app.template_filter("when")
+def when(stamp):
+    """'2027-01-01 16:20:05' -> '01 Jan 2027, 04:20 PM'"""
+    try:
+        return datetime.datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S").strftime("%d %b %Y, %I:%M %p")
+    except (TypeError, ValueError):
+        return stamp or ""
 
 # ---------- endpoints ----------
 @app.post("/upload")                             # the bed box sends raw WAV here
@@ -137,13 +192,16 @@ def upload_form():
     f = request.files.get("audio")
     if not f:
         return jsonify(ok=False, error="no file"), 400
-    rid = save_recording(request.form.get("bed_id", "PHONE"), f.read(), "wav")
+    bed_id = request.form.get("bed_id", "PHONE")
+    if not db().execute("SELECT 1 FROM beds WHERE id=?", (bed_id,)).fetchone():
+        return jsonify(ok=False, error="unknown bed"), 400
+    rid = save_recording(bed_id, f.read(), "wav")
     return jsonify(ok=True, recording_id=rid)
 
 @app.get("/")                                    # nurse home: one row per bed
 def index():
     beds = db().execute("""
-        SELECT b.id, b.ward, b.label,
+        SELECT b.*,
                (SELECT COUNT(*) FROM recordings r WHERE r.bed_id=b.id AND r.status='draft') AS drafts,
                (SELECT COUNT(*) FROM recordings r WHERE r.bed_id=b.id AND r.status IN ('uploaded','processing')) AS working,
                (SELECT COUNT(*) FROM recordings r WHERE r.bed_id=b.id AND r.status='error') AS errors
@@ -153,19 +211,24 @@ def index():
 @app.get("/bed/<bed_id>")                        # all recordings for one bed, newest first
 def bed(bed_id):
     rows = db().execute("""
-        SELECT r.*, n.id AS note_id, n.draft_text, n.final_text, n.approved_by, n.approved_at
+        SELECT r.*, n.id AS note_id, n.draft_text, n.final_text, n.approved_by, n.approved_at,
+               n.doctor_name, n.nurse_heard
         FROM recordings r LEFT JOIN notes n ON n.recording_id = r.id
         WHERE r.bed_id=? ORDER BY r.id DESC""", (bed_id,)).fetchall()
-    return render_template("bed.html", bed_id=bed_id, rows=rows)
+    info = db().execute("SELECT * FROM beds WHERE id=?", (bed_id,)).fetchone()
+    return render_template("bed.html", bed_id=bed_id, info=info, rows=rows)
 
 @app.post("/note/<int:note_id>/approve")         # nurse saves the corrected note
 def approve(note_id):
     final = request.form["final_text"].strip()
     nurse = request.form.get("nurse", "").strip() or "Nurse"
-    row = db().execute("""SELECT r.id, r.bed_id, r.audio_path FROM notes n
+    doctor = request.form.get("doctor", "").strip() or None
+    row = db().execute("""SELECT r.id, r.bed_id, r.audio_path, r.patient_code FROM notes n
                           JOIN recordings r ON r.id=n.recording_id WHERE n.id=?""", (note_id,)).fetchone()
-    db().execute("""UPDATE notes SET final_text=?, approved_by=?, approved_at=datetime('now','localtime')
-                    WHERE id=?""", (final, nurse, note_id))
+    if row["patient_code"] and not request.form.get("code_checked"):
+        return "Check the patient code against the wristband first. Go back and tick the box.", 400
+    db().execute("""UPDATE notes SET final_text=?, approved_by=?, doctor_name=?, approved_at=datetime('now','localtime')
+                    WHERE id=?""", (final, nurse, doctor, note_id))
     if row["audio_path"] and os.path.exists(row["audio_path"]):
         os.remove(row["audio_path"])             # privacy: audio deleted once approved
     db().execute("UPDATE recordings SET status='approved', audio_path=NULL WHERE id=?", (row["id"],))
@@ -176,6 +239,82 @@ def approve(note_id):
 def record():
     beds = db().execute("SELECT id FROM beds ORDER BY id").fetchall()
     return render_template("record.html", beds=beds)
+
+# ---------- manage beds ----------
+def beds_page(error=None, new=None):
+    beds = db().execute("""
+        SELECT b.*,
+               (SELECT COUNT(*) FROM recordings r WHERE r.bed_id=b.id) AS recordings
+        FROM beds b ORDER BY b.id""").fetchall()
+    used = [b["icon"] for b in beds]
+    free = [p for p in PICTURES if p not in used] or PICTURES
+    new = new or {"icon": free[0]}               # suggest a picture no other bed has
+    return render_template("beds.html", beds=beds, error=error, new=new, pictures=PICTURES), (400 if error else 200)
+
+def bed_form():
+    """The form's fields, without stray spaces. Bed names and patient codes are always capitals."""
+    icon = request.form.get("icon")
+    return {"id": request.form.get("id", "").strip().upper(),
+            "ward": request.form.get("ward", "").strip(),
+            "label": request.form.get("label", "").strip(),
+            "icon": icon if icon in PICTURES else PICTURES[0],
+            "patient_code": request.form.get("patient_code", "").strip().upper() or None}
+
+def code_problem(code, bed_id):
+    """Why this patient code can't be used on this bed, or None if it is fine."""
+    if not code:
+        return None                              # a bed may have no code
+    if not re.fullmatch(r"[A-Z0-9_-]{1,20}", code):
+        return "Use only letters A-Z, numbers, - and _ in the patient code (up to 20), for example P-014."
+    other = db().execute("SELECT id FROM beds WHERE patient_code=? AND id<>?", (code, bed_id)).fetchone()
+    return f"Patient code {code} is already on {other['id']}. Each patient needs their own code." if other else None
+
+@app.get("/beds")
+def manage_beds():
+    return beds_page()
+
+@app.post("/beds/add")
+def add_bed():
+    new = bed_form()
+    # The name is used in audio file names and web addresses, so keep it simple
+    if not re.fullmatch(r"[A-Z0-9_-]{1,20}", new["id"]):
+        return beds_page("Use only letters A-Z, numbers, - and _ in the bed name (up to 20), for example BED-09.", new)
+    if not new["ward"]:
+        return beds_page("Please enter a ward.", new)
+    if problem := code_problem(new["patient_code"], new["id"]):
+        return beds_page(problem, new)
+    try:
+        db().execute("""INSERT INTO beds (id, ward, label, icon, patient_code)
+                        VALUES (:id, :ward, :label, :icon, :patient_code)""", new)
+    except sqlite3.IntegrityError:               # id is the PRIMARY KEY, so no duplicates
+        return beds_page(f"{new['id']} already exists.", new)
+    db().commit()
+    return redirect(url_for("manage_beds"))
+
+@app.post("/beds/edit")                          # everything but the name, which links recordings and the bed box
+def edit_bed():
+    bed = {**bed_form(), "id": request.form.get("id", "")}
+    if not bed["ward"]:
+        return beds_page("The ward can't be empty. Nothing was changed.")
+    if problem := code_problem(bed["patient_code"], bed["id"]):
+        return beds_page(problem + " Nothing was changed.")
+    cur = db().execute("""UPDATE beds SET ward=:ward, label=:label, icon=:icon, patient_code=:patient_code
+                          WHERE id=:id""", bed)
+    db().commit()
+    if not cur.rowcount:
+        return beds_page("That bed no longer exists.")
+    return redirect(url_for("manage_beds"))
+
+@app.post("/beds/delete")
+def delete_bed():
+    bed_id = request.form.get("id", "")
+    # One statement checks and deletes, so a recording can't slip in between
+    cur = db().execute("""DELETE FROM beds WHERE id=?
+                          AND NOT EXISTS (SELECT 1 FROM recordings WHERE bed_id=beds.id)""", (bed_id,))
+    db().commit()
+    if not cur.rowcount and db().execute("SELECT 1 FROM beds WHERE id=?", (bed_id,)).fetchone():
+        return beds_page(f"{bed_id} has recordings, so it can't be deleted.")
+    return redirect(url_for("manage_beds"))
 
 if __name__ == "__main__":
     if "--init" in sys.argv:

@@ -1,40 +1,87 @@
 {% extends "base.html" %}
+{% block title %}Record | Ward round notes{% endblock %}
 {% block content %}
-<div class="card">
-  <h3>Backup recorder</h3>
-  <p>Use this if the bed box fails. It records 16 kHz WAV, exactly like the box.</p>
-  <p>Bed:
-    <select id="bed">{% for b in beds %}<option>{{ b.id }}</option>{% endfor %}</select>
-  </p>
-  <button id="btn">Start recording</button>
-  <p id="status"></p>
+<div class="card recorder">
+  <h1>Record a round</h1>
+  <p class="muted" style="margin: 8px 0 20px">A backup for the bed box, using this device's microphone.</p>
+  <label>Bed
+    <select id="bed">{% for b in beds %}<option {{ 'selected' if b.id == request.args.get('bed') }}>{{ b.id }}</option>{% endfor %}</select>
+  </label>
+  <button id="mic" aria-label="Start recording"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
+  <div id="time">0:00</div>
+  <canvas id="level" width="960" height="112" aria-hidden="true"></canvas>
+  <p id="msg" role="status">Tap the microphone to start.</p>
 </div>
 <script>
 // Records the mic, turns it into a 16 kHz, 16-bit mono WAV, and uploads it.
-let ctx, source, node, chunks = [], recording = false;
-const btn = document.getElementById("btn"), status = document.getElementById("status");
+const $ = id => document.getElementById(id);
+const mic = $("mic"), msg = $("msg"), pen = $("level").getContext("2d");
+let ctx, stream, source, node, chunks = [], levels = [], recording = false;
 
-btn.onclick = async () => {
-  if (!recording) {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    ctx = new AudioContext({ sampleRate: 16000 });
-    source = ctx.createMediaStreamSource(stream);
-    node = ctx.createScriptProcessor(4096, 1, 1);
-    chunks = [];
-    node.onaudioprocess = e => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-    source.connect(node); node.connect(ctx.destination);
-    recording = true; btn.textContent = "Stop and send"; status.textContent = "Recording...";
-  } else {
-    source.disconnect(); node.disconnect(); await ctx.close();
-    recording = false; btn.textContent = "Start recording";
-    const form = new FormData();
-    form.append("audio", toWav(chunks, 16000), "backup.wav");
-    form.append("bed_id", document.getElementById("bed").value);
-    status.textContent = "Uploading...";
-    const r = await fetch("/upload-form", { method: "POST", body: form });
-    status.textContent = r.ok ? "Sent. Check the bed page." : "Upload failed.";
-  }
+mic.onclick = async () => {
+  mic.disabled = true;                            // ignore double taps while starting or sending
+  try { await (recording ? stop() : start()); }
+  finally { mic.disabled = false; }
 };
+
+async function start() {
+  if (!navigator.mediaDevices) {
+    msg.textContent = "This browser blocks the microphone here. Open http://localhost on the laptop itself.";
+    return;
+  }
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) { msg.textContent = "No microphone access. Allow it in the browser and try again."; return; }
+  ctx = new AudioContext({ sampleRate: 16000 });
+  source = ctx.createMediaStreamSource(stream);
+  node = ctx.createScriptProcessor(4096, 1, 1);
+  chunks = []; levels = [];
+  node.onaudioprocess = e => {
+    const part = new Float32Array(e.inputBuffer.getChannelData(0));
+    chunks.push(part);
+    levels.push(Math.sqrt(part.reduce((s, v) => s + v * v, 0) / part.length));   // loudness of this moment
+    draw();
+  };
+  source.connect(node); node.connect(ctx.destination);
+  setRecording(true);
+  msg.textContent = "Recording. Tap again to stop and send.";
+}
+
+async function stop() {
+  source.disconnect(); node.disconnect();
+  stream.getTracks().forEach(t => t.stop());      // turns the browser's mic light off
+  await ctx.close();
+  setRecording(false);
+  const bed = $("bed").value, form = new FormData();
+  form.append("audio", toWav(chunks, 16000), "backup.wav");
+  form.append("bed_id", bed);
+  msg.textContent = "Sending...";
+  let ok = false;
+  try { ok = (await fetch("/upload-form", { method: "POST", body: form })).ok; } catch (e) { /* not reachable */ }
+  msg.textContent = ok ? "Sent. " : "Upload failed. Check that the app is running and the bed still exists.";
+  if (ok) {
+    const link = document.createElement("a");
+    link.href = "/bed/" + encodeURIComponent(bed); link.textContent = "See the note for " + bed;
+    msg.append(link);
+  }
+}
+
+function setRecording(on) {
+  recording = on;
+  mic.classList.toggle("on", on);
+  mic.setAttribute("aria-label", on ? "Stop and send" : "Start recording");
+  $("bed").disabled = on;
+}
+
+function draw() {                                 // the timer, and one bar per sound block
+  const secs = Math.floor(chunks.length * 4096 / 16000);
+  $("time").textContent = Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0");
+  pen.clearRect(0, 0, 960, 112);
+  pen.fillStyle = "#0b5f73";
+  levels.slice(-60).forEach((v, i) => {
+    const h = Math.max(6, Math.min(1, v * 6) * 112);
+    pen.fillRect(i * 16, (112 - h) / 2, 8, h);
+  });
+}
 
 function toWav(parts, rate) {
   const n = parts.reduce((s, p) => s + p.length, 0);

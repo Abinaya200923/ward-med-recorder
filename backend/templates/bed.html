@@ -1,33 +1,79 @@
 {% extends "base.html" %}
+{% block title %}{{ bed_id }} | Ward round notes{% endblock %}
+{% from "pictures.html" import pic %}
 {% block content %}
-<h2>{{ bed_id }}</h2>
+<div class="title">
+  <div class="who">{% if info %}{{ pic(info.icon, 72) }}{% endif %}<div>
+    <h1>{{ bed_id }}</h1>
+    {% if info %}<p class="muted">{{ info.ward }}{% if info.label %}, {{ info.label }}{% endif %}</p>{% endif %}
+  </div></div>
+  {% if info %}<a class="button" href="/record?bed={{ bed_id | urlencode }}">Record at this bed</a>{% endif %}
+</div>
+{% set names = {'draft': 'To check', 'approved': 'Approved', 'error': 'Problem'} %}
 {% for r in rows %}
-<div class="card">
-  <b>{{ r.created_at }}</b>
-  <span class="badge {{ 'working' if r.status in ('uploaded','processing') else r.status }}">{{ r.status }}</span>
+{% set working = r.status in ('uploaded', 'processing') %}
+<section class="card" id="rec-{{ r.id }}" {% if working %}data-working{% endif %}>
+  <div class="rec-head">
+    <span><b>Recorded {{ r.created_at | when }}</b>{% if r.patient_code %} <span class="code">{{ r.patient_code }}</span>{% endif %}</span>
+    <span class="badge {{ 'working' if working else r.status }}">
+      {% if working %}<span class="wave" aria-hidden="true"><i></i><i></i><i></i></span>{% endif %}{{ names.get(r.status, 'Writing note') }}</span>
+  </div>
 
   {% if r.status == 'draft' %}
   <div class="cols">
     <div>
-      <h4>What was said (transcript)</h4>
-      <pre>{{ r.transcript }}</pre>
+      <h3>What was said</h3>
+      <pre class="said">{{ r.transcript }}</pre>
     </div>
     <form method="post" action="/note/{{ r.note_id }}/approve">
-      <h4>Draft note: check and correct</h4>
-      <textarea name="final_text">{{ r.draft_text }}</textarea>
-      <p><input name="nurse" placeholder="Your name"> <button>Approve</button></p>
+      <h3>Draft note: check and correct</h3>
+      <textarea name="final_text" rows="{{ r.draft_text.splitlines() | length + 3 }}" aria-label="Draft note">{{ r.draft_text }}</textarea>
+      {% if r.patient_code %}
+      <label class="tick"><input type="checkbox" name="code_checked" value="yes" required>
+        <span>The wristband says <b>{{ r.patient_code }}</b></span></label>
+      {% endif %}
+      <div class="sign">
+        <label>Doctor's name<input name="doctor" value="{{ r.doctor_name or '' }}"></label>
+        <label>Your name (nurse approving)<input name="nurse" value="{{ r.nurse_heard or '' }}" required></label>
+      </div>
+      <p class="muted small hint">
+        {% if r.doctor_name %}The doctor's name was heard in the recording, so check the spelling.{% else %}<b>The doctor's name was not heard.</b> Please add it if you know it.{% endif %}
+        {% if r.nurse_heard %}The nurse's name was heard. Change it if someone else is approving.{% endif %}
+      </p>
+      <button>Approve note</button>
     </form>
   </div>
   {% elif r.status == 'approved' %}
   <pre>{{ r.final_text }}</pre>
-  <small>Approved by {{ r.approved_by }} at {{ r.approved_at }}. Audio deleted.</small>
+  <dl class="facts">
+    <div><dt>Doctor</dt><dd>{{ r.doctor_name or 'Not recorded' }}</dd></div>
+    <div><dt>Approved by</dt><dd>{{ r.approved_by }}</dd></div>
+    <div><dt>Approved</dt><dd>{{ r.approved_at | when }}</dd></div>
+    <div><dt>Audio</dt><dd>Deleted</dd></div>
+  </dl>
   {% elif r.status == 'error' %}
-  <pre>{{ r.error }}</pre>
+  <p>The note could not be written. Check the internet connection and the Sarvam key, then record again.</p>
+  <pre class="said small">{{ r.error }}</pre>
   {% else %}
-  <p>Transcribing and drafting... refresh in a few seconds.</p>
+  <p class="muted" style="margin: 0">Turning the recording into a draft note. It will appear here by itself.</p>
   {% endif %}
-</div>
+</section>
 {% else %}
-<p>No recordings yet.</p>
+<div class="card"><h2>No recordings yet</h2><p class="muted" style="margin: 0">Press the button on the bed box, or record with this device.</p></div>
 {% endfor %}
+<script>
+// While a note is being written, look for it every 3 seconds. Only that card is replaced,
+// so corrections being typed in another card are never lost.
+const timer = setInterval(async () => {
+  const waiting = document.querySelectorAll("[data-working]");
+  if (!waiting.length) return clearInterval(timer);
+  try {
+    const page = new DOMParser().parseFromString(await (await fetch(location.href)).text(), "text/html");
+    for (const card of waiting) {
+      const fresh = page.getElementById(card.id);
+      if (fresh && !fresh.hasAttribute("data-working")) card.replaceWith(fresh);
+    }
+  } catch (e) { /* server not reachable: try again next time */ }
+}, 3000);
+</script>
 {% endblock %}

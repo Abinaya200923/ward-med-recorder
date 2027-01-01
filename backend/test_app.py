@@ -15,7 +15,7 @@ class FakeReply:
 def fake_sarvam(url, **kwargs):
     if url.endswith("/speech-to-text"):
         return FakeReply({"transcript": "காய்ச்சல் இல்லை, continue paracetamol"})
-    return FakeReply({"choices": [{"message": {"content": "FINDINGS:\n- No fever"}}]})
+    return FakeReply({"choices": [{"message": {"content": "DOCTOR NAME: Dr. Kumar\n**NURSE NAME:** Not said\n\nFINDINGS:\n- No fever"}}]})
 
 
 def make_wav(seconds):
@@ -35,6 +35,66 @@ def wait_for(client, url, text):
     raise AssertionError(f"{text!r} never appeared on {url}:\n{page}")
 
 
+def check_manage_beds(client):
+    def beds():
+        con = ward.sqlite3.connect(ward.DB_PATH)
+        rows = {r[0]: r[1:] for r in con.execute("SELECT id, ward, label FROM beds")}
+        con.close()
+        return rows
+
+    def post(action, **form):
+        return client.post(f"/beds/{action}", data=form)
+
+    assert post("add", id=" bed-09 ", ward="Ortho ward", label="C").status_code == 302
+    assert beds()["BED-09"] == ("Ortho ward", "C")
+    assert "BED-09" in client.get("/").get_data(as_text=True)
+    for bad in ("BED-09", "", "../x", "BED 10"):          # duplicate, empty, unsafe, space
+        assert post("add", id=bad, ward="W").status_code == 400, bad
+    assert post("add", id="BED-10", ward=" ").status_code == 400
+
+    assert post("edit", id="BED-09", ward="General ward", label="D").status_code == 302
+    assert beds()["BED-09"] == ("General ward", "D")
+    assert post("edit", id="BED-09", ward="").status_code == 400
+    assert post("edit", id="NOPE", ward="W").status_code == 400
+
+    assert post("edit", id="BED-09", ward="W", patient_code="p-014").status_code == 400   # BED-07 has it
+    assert post("edit", id="BED-09", ward="W", patient_code="P 1").status_code == 400
+    # A new patient in BED-07 must not change whose code is on the old recording
+    assert post("edit", id="BED-07", ward="W", icon="fox", patient_code="P-099").status_code == 302
+    assert '<span class="code">P-014</span>' in client.get("/bed/BED-07").get_data(as_text=True)
+
+    r = post("delete", id="BED-07")                         # has a recording
+    assert r.status_code == 400 and "BED-07" in beds()
+    for bed in ("BED-09", "BED-08"):
+        assert post("delete", id=bed).status_code == 302 and bed not in beds()
+    form = {"bed_id": "BED-09", "audio": (io.BytesIO(make_wav(1)), "backup.wav")}
+    assert client.post("/upload-form", data=form).status_code == 400    # bed is gone
+    ward.init_db()                                          # must not bring BED-08 back
+    assert set(beds()) == {"BED-07", "PHONE"}, beds()
+
+
+def check_old_database(tmp):
+    """A ward.db from before pictures and patient codes must open with its beds and notes."""
+    ward.DB_PATH = os.path.join(tmp, "old.db")
+    con = ward.sqlite3.connect(ward.DB_PATH)
+    con.executescript("""
+        CREATE TABLE beds (id TEXT PRIMARY KEY, ward TEXT NOT NULL, label TEXT);
+        CREATE TABLE recordings (id INTEGER PRIMARY KEY AUTOINCREMENT, bed_id TEXT NOT NULL,
+            created_at TEXT DEFAULT 'then', audio_path TEXT, status TEXT, transcript TEXT, error TEXT);
+        CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, recording_id INTEGER, draft_text TEXT,
+            final_text TEXT, approved_by TEXT, approved_at TEXT);
+        INSERT INTO beds VALUES ('BED-01', 'Old ward', 'Old label');
+        INSERT INTO recordings (bed_id, status) VALUES ('BED-01', 'draft');
+        INSERT INTO notes (recording_id, draft_text) VALUES (1, 'Old draft');""")
+    con.close()
+    ward.upgrade_db(); ward.upgrade_db()                    # a second start must be harmless
+    client = ward.app.test_client()
+    assert "Old ward" in client.get("/").get_data(as_text=True)
+    assert "Old draft" in client.get("/bed/BED-01").get_data(as_text=True)
+    assert client.get("/beds").status_code == 200
+    assert client.post("/note/1/approve", data={"final_text": "Old note"}).status_code == 302
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         ward.DB_PATH = os.path.join(tmp, "ward.db")
@@ -47,6 +107,7 @@ def main():
             assert r.status_code == 200, r.data
             page = wait_for(client, "/bed/BED-07", "No fever")
             assert "காய்ச்சல்" in page, "Tamil text was lost"
+            assert 'value="Dr. Kumar"' in page and "DOCTOR NAME" not in page, page
             assert post.call_count == 3, post.call_count    # 2 speech calls + 1 note call
 
             # Backup recorder upload
@@ -58,14 +119,21 @@ def main():
 
         # Approving saves the note and deletes that recording
         before = [f for f in os.listdir(tmp) if f.startswith("BED-07")]
-        r = client.post("/note/1/approve", data={"final_text": "Checked note", "nurse": "Test"})
+        assert client.post("/note/1/approve", data={"final_text": "x"}).status_code == 400   # wristband not checked
+        r = client.post("/note/1/approve", data={"final_text": "Checked note", "nurse": "Test", "doctor": "Dr. Kumaran", "code_checked": "yes"})
         assert r.status_code == 302
-        assert "Checked note" in client.get("/bed/BED-07").get_data(as_text=True)
+        page = client.get("/bed/BED-07").get_data(as_text=True)
+        assert "Checked note" in page and "Dr. Kumaran" in page     # the nurse's correction wins
+        assert ward.split_names("NURSE NAME: Priya\nFINDINGS:\n- ok") == (None, "Priya", "FINDINGS:\n- ok")
+        assert ward.when("2027-01-01 16:20:05") == "01 Jan 2027, 04:20 PM"
         after = [f for f in os.listdir(tmp) if f.startswith("BED-07")]
         assert len(before) == 1 and not after, (before, after)
 
-        for url in ("/", "/record"):
+        check_manage_beds(client)
+
+        for url in ("/", "/record", "/beds"):
             assert client.get(url).status_code == 200
+        check_old_database(tmp)
     print("All checks passed.")
 
 

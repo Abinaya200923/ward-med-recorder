@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Manage beds | Ward round notes{% endblock %}
+{% from "pictures.html" import picker %}
+{% block content %}
+<div class="title"><div>
+  <h1>Manage beds</h1>
+  <p class="muted">Add a bed, change its details, or remove one you don't need.</p>
+</div></div>
+{% if error %}<div class="card error" role="alert">{{ error }}</div>{% endif %}
+
+<section class="card">
+  <h2>Add a bed</h2>
+  <form class="fields add" method="post" action="/beds/add">
+    {{ picker(pictures, new.icon) }}
+    <label>Bed name<input name="id" value="{{ new.id }}" placeholder="BED-09" maxlength="20" required></label>
+    <label>Ward<input name="ward" value="{{ new.ward }}" placeholder="Ortho ward" required></label>
+    <label>Patient label<input name="label" value="{{ new.label }}" placeholder="Role-play patient C"></label>
+    <label>Patient code<input name="patient_code" value="{{ new.patient_code or '' }}" placeholder="P-016" maxlength="20"></label>
+    <button>Add bed</button>
+  </form>
+  <p class="muted small" style="margin: 0">The name must match BED_ID in the bed box code exactly, in capitals. The nurse checks the patient code against the wristband before approving a note. Never use a real patient's name.</p>
+</section>
+
+<section class="card">
+  <h2>Your beds</h2>
+  {% for b in beds %}
+  <div class="row">
+    <div><strong>{{ b.id }}</strong><br><span class="muted small">{{ b.recordings }} recording{{ '' if b.recordings == 1 else 's' }}</span></div>
+    <form class="fields" method="post" action="/beds/edit">
+      <input type="hidden" name="id" value="{{ b.id }}">
+      {{ picker(pictures, b.icon) }}
+      <label>Ward<input name="ward" value="{{ b.ward }}" required></label>
+      <label>Patient label<input name="label" value="{{ b.label or '' }}"></label>
+      <label>Patient code<input name="patient_code" value="{{ b.patient_code or '' }}" maxlength="20"></label>
+      <button aria-label="Save {{ b.id }}">Save</button>
+    </form>
+    <form method="post" action="/beds/delete" onsubmit="return confirm('Delete this bed?')">
+      <input type="hidden" name="id" value="{{ b.id }}">
+      <button class="danger" aria-label="Delete {{ b.id }}" {% if b.recordings %}disabled title="This bed has recordings, so it can't be deleted"{% endif %}>Delete</button>
+    </form>
+  </div>
+  {% else %}
+  <p>No beds yet. Add one above.</p>
+  {% endfor %}
+  <p class="muted small" style="margin: 0">A bed with recordings can't be deleted, so no notes get lost. To rename a bed, add a new one and delete the old one.</p>
+</section>
+<script>
+// Choosing a picture shows it on the button and closes the list.
+document.querySelectorAll(".picker").forEach(p => p.addEventListener("change", e => {
+  p.querySelector("summary use").setAttribute("href", "/static/pictures.svg#" + e.target.value);
+  p.open = false;
+}));
+</script>
+{% endblock %}

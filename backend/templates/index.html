@@ -1,22 +1,42 @@
 {% extends "base.html" %}
-{% block refresh %}<meta http-equiv="refresh" content="5">{% endblock %}
+{% from "pictures.html" import pic %}
 {% block content %}
-<div class="card">
-  <table>
-    <tr><th>Bed</th><th>Ward</th><th>Patient</th><th>Status</th></tr>
+<div id="live">
+  {% set to_check = beds | sum(attribute="drafts") %}
+  <div class="title">
+    <div>
+      <h1>{% if to_check %}{{ to_check }} note{{ '' if to_check == 1 else 's' }} to check{% else %}No notes waiting{% endif %}</h1>
+      <p class="muted">Open a bed to read, correct and approve its notes.</p>
+    </div>
+  </div>
+  <div class="beds">
     {% for b in beds %}
-    <tr>
-      <td><a href="/bed/{{ b.id }}">{{ b.id }}</a></td>
-      <td>{{ b.ward }}</td>
-      <td>{{ b.label }}</td>
-      <td>
-        {% if b.drafts %}<span class="badge draft">{{ b.drafts }} new draft</span>{% endif %}
-        {% if b.working %}<span class="badge working">processing</span>{% endif %}
-        {% if b.errors %}<span class="badge error">error</span>{% endif %}
-      </td>
-    </tr>
+    <a class="bed {{ 'needs' if b.drafts }}" href="/bed/{{ b.id }}">
+      <span class="bed-top"><strong>{{ b.id }}</strong>{{ pic(b.icon) }}</span>
+      <span>{{ b.ward }}</span>
+      <span class="muted small">{{ b.label or '' }}</span>
+      {% if b.patient_code %}<span class="small">Patient code <b>{{ b.patient_code }}</b></span>{% endif %}
+      <span class="state">
+        {% if b.drafts %}<span class="badge draft">{{ b.drafts }} to check</span>{% endif %}
+        {% if b.working %}<span class="badge working"><span class="wave" aria-hidden="true"><i></i><i></i><i></i></span>Writing note</span>{% endif %}
+        {% if b.errors %}<span class="badge error">Problem</span>{% endif %}
+        {% if not (b.drafts or b.working or b.errors) %}<span class="badge idle">Nothing new</span>{% endif %}
+      </span>
+    </a>
+    {% else %}
+    <p>No beds yet. <a href="/beds">Add your first bed</a></p>
     {% endfor %}
-  </table>
+  </div>
 </div>
-<p>This page refreshes every 5 seconds. <a href="/record">Backup recorder</a></p>
+<script>
+// Every 5 seconds, fetch this page again and swap in the new bed tiles if anything changed.
+setInterval(async () => {
+  try {
+    const html = await (await fetch("/")).text();
+    const fresh = new DOMParser().parseFromString(html, "text/html").getElementById("live");
+    const live = document.getElementById("live");
+    if (fresh && fresh.innerHTML !== live.innerHTML) live.innerHTML = fresh.innerHTML;
+  } catch (e) { /* server not reachable: try again next time */ }
+}, 5000);
+</script>
 {% endblock %}
