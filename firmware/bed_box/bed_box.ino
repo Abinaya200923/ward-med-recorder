@@ -4,16 +4,12 @@
 #include <HTTPClient.h>
 #include <ESP_I2S.h>
 
-// ---- Wi-Fi name and password live in secrets.h, which is not uploaded to GitHub ----
+// ---- Wi-Fi details, laptop address and bed name live in secrets.h, which is not uploaded to GitHub ----
 #if __has_include("secrets.h")
 #include "secrets.h"
 #else
-#error "Copy secrets.example.h to secrets.h and fill in your Wi-Fi details"
+#error "Copy secrets.example.h to secrets.h and fill in your details"
 #endif
-
-// ---- change these 2 lines ----
-const char* SERVER_URL = "http://192.168.43.10:5000/upload";  // laptop IP from ipconfig
-const char* BED_ID     = "BED-07";
 
 // ---- pins (see pin table) ----
 const int PIN_SCK = 4, PIN_WS = 5, PIN_SD = 6;
@@ -45,11 +41,12 @@ void writeWavHeader(size_t dataBytes) {
 
 bool buttonPressed() {            // true once per press
   static int last = HIGH;
+  static uint32_t changedAt = 0;
   int now = digitalRead(PIN_BTN);
-  bool pressed = (last == HIGH && now == LOW);
+  if (now == last || millis() - changedAt < 50) return false;   // ignore bounce on press and release
   last = now;
-  if (pressed) delay(30);         // ignore switch bounce
-  return pressed;
+  changedAt = millis();
+  return now == LOW;
 }
 
 void blink(int pin, int times, int ms) {

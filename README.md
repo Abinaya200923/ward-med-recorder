@@ -16,6 +16,7 @@ for the nurse to check and approve. AICTE IDEA Lab prototype.
 |---|---|
 | `backend/` | Flask app, database layout (`schema.sql`) and web pages |
 | `firmware/bed_box/` | Arduino sketch for the bed box |
+| `firmware/step1_board/` to `step4_wifi/` | Small sketches that test one part at a time |
 
 ## Get the code and run it on Windows
 
@@ -130,9 +131,19 @@ An older `ward.db` is upgraded when the app starts, and its beds and notes are k
 
 ## Set up the bed box (Arduino IDE)
 
-1. In `firmware/bed_box/`, copy `secrets.example.h`, name the copy `secrets.h`, and fill in your hotspot name and password.
-2. Open `bed_box.ino`. Set `SERVER_URL` to the laptop's IPv4 address (run `ipconfig`, or `ipconfig getifaddr en0` on a Mac), with port 5001 on a Mac, and check `BED_ID`.
-3. Choose an ESP32-S3 board with Tools > PSRAM > OPI PSRAM, then upload.
+Test one part at a time with the small sketches first. Each one says PASS or what to check.
+
+| Sketch in `firmware/` | What it tests | Wiring needed |
+|---|---|---|
+| `step1_board` | Right board, right settings | USB cable only |
+| `step2_lights_button` | LEDs and button | Both LEDs, button |
+| `step3_mic` | Microphone | INMP441 |
+| `step4_wifi` | Box can reach the app (sends no audio) | Nothing new |
+| `bed_box` | The real bed box | Everything |
+
+1. In `firmware/bed_box/`, copy `secrets.example.h` and name the copy `secrets.h`. Fill in your hotspot name and password, the laptop's IPv4 address (run `ipconfig`, or `ipconfig getifaddr en0` on a Mac), and the bed name. Use port 5001 on a Mac. `step4_wifi` needs a copy of the same `secrets.h` in its own folder.
+2. Plug the USB cable into the board's port marked COM or UART.
+3. In Tools, choose the board ESP32S3 Dev Module, PSRAM "OPI PSRAM", Flash Size "16MB" and USB CDC On Boot "Disabled", then upload.
 4. Keep the laptop and the box on the same hotspot. If Windows Firewall asks about Python, allow it on private networks, and set the hotspot to "Private network" in Windows Wi-Fi settings. Otherwise the box can't reach the laptop.
 
 | Part | ESP32-S3 pin |
@@ -145,7 +156,7 @@ An older `ward.db` is upgraded when the app starts, and its beds and notes are k
 ## What stays off GitHub
 
 `.gitignore` keeps these on the laptop: `backend/.env` (API key),
-`firmware/bed_box/secrets.h` (Wi-Fi details), `ward.db` and `recordings/`.
+every `secrets.h` in `firmware/` (Wi-Fi details), `ward.db` and `recordings/`.
 If a key is ever committed by mistake, replace it with a new one in Sarvam's
 dashboard. Deleting the file is not enough, because Git keeps old versions.
 

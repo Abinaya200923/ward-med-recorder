@@ -21,4 +21,9 @@ jobs:
       - name: Compile with placeholder Wi-Fi details
         run: |
           copy firmware/bed_box/secrets.example.h firmware/bed_box/secrets.h
-          arduino-cli compile --fqbn esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M firmware/bed_box
+          copy firmware/bed_box/secrets.example.h firmware/step4_wifi/secrets.h
+          foreach ($sketch in "step1_board", "step2_lights_button", "step3_mic", "step4_wifi", "bed_box") {
+            echo "== $sketch"
+            arduino-cli compile --fqbn esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M firmware/$sketch
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
