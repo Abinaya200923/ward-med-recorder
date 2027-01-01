@@ -1,0 +1,37 @@
+name: Backend on Windows
+on:
+  push:
+    paths: ["backend/**", ".github/workflows/backend-windows.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Set up as the README says
+        shell: cmd
+        run: |
+          python -m venv .venv || exit /b 1
+          .venv\Scripts\python -m pip install -r requirements.txt || exit /b 1
+          copy .env.example .env || exit /b 1
+          .venv\Scripts\python app.py --init || exit /b 1
+      - name: Test with a stand-in for Sarvam
+        run: .venv\Scripts\python test_app.py
+      - name: Start the real server and open its pages
+        run: |
+          $p = Start-Process .venv\Scripts\python -ArgumentList "app.py" -PassThru
+          try {
+            curl.exe --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 --output NUL http://localhost:5000/
+            if ($LASTEXITCODE) { throw "Home page did not open" }
+            curl.exe --fail --silent --show-error --output NUL http://localhost:5000/record
+            if ($LASTEXITCODE) { throw "Recorder page did not open" }
+          } finally { taskkill /T /F /PID $p.Id }
